@@ -9,41 +9,46 @@ The system runs on a weekly schedule and maintains only a single active session 
 
 ```mermaid
 flowchart TD
-    CS[("☁️ Cloud Scheduler\n(weekly cron)")]
-    CF_START["Cloud Function\nstart-session"]
-    CF_EMAIL["Cloud Function\nprocess-email"]
-    CF_FINAL["Cloud Function\nfinalize"]
-    GD[("Google Drive\nshopping_config.json\nshopping_session.json")]
-    GM["Gmail API"]
-    GEM["Gemini 2.5 Flash"]
-    GDOC["Google Docs API\n(shared shopping list)"]
-    UA["Person A"]
-    UB["Person B"]
+    subgraph gcp[Google Cloud]
+        SCHED["Cloud Scheduler\nweekly cron"]
+        CF_START["Cloud Function\nstart-session"]
+        CF_EMAIL["Cloud Function\nprocess-email"]
+        CF_FINAL["Cloud Function\nfinalize"]
+        GEM["Gemini 2.5 Flash"]
+    end
 
-    CS -->|"weekly trigger"| CF_START
-    CF_START -->|"delete old session\nload catalog"| GD
-    CF_START -->|"email Person A & B"| GM
-    GM -->|"delivers"| UA
-    GM -->|"delivers"| UB
+    subgraph drive[Google Drive]
+        SHOPS["shopping/shops.json"]
+        CFG["shopping/config.json"]
+        SESSION["shopping/session.json"]
+    end
 
-    UA -->|"replies"| GM
-    UB -->|"replies"| GM
-    GM -->|"push / poll webhook"| CF_EMAIL
+    subgraph users[Stakeholders]
+        UA["Person A"]
+        UB["Person B"]
+    end
 
-    CF_EMAIL -->|"load session"| GD
-    CF_EMAIL -->|"parse email"| GEM
-    GEM -->|"extracted intent"| CF_EMAIL
-    CF_EMAIL -->|"save updated session"| GD
-    CF_EMAIL -->|"follow-up / confirm"| GM
+    GDOC[("Google Doc\nshopping list")]
+    GMAIL["Gmail"]
 
-    CF_EMAIL -->|"both complete?"| DONE{Both\ndone?}
-    DONE -->|"no — wait"| GM
-    DONE -->|"yes"| CF_FINAL
+    SCHED -->|"weekly"| CF_START
+    CF_START --> SHOPS & CFG
+    CF_START -->|"init session"| SESSION
+    CF_START -->|"email"| GMAIL
+    GMAIL --> UA & UB
 
-    CF_FINAL -->|"load session & catalog"| GD
-    CF_FINAL -->|"overwrite doc"| GDOC
-    CF_FINAL -->|"email final list"| GM
-    CF_FINAL -->|"delete session"| GD
+    UA -->|"reply"| GMAIL
+    UB -->|"reply"| GMAIL
+    GMAIL -->|"webhook"| CF_EMAIL
+    CF_EMAIL --> SESSION
+    CF_EMAIL <-->|"parse"| GEM
+    CF_EMAIL -->|"follow-up"| GMAIL
+
+    CF_EMAIL -->|"both done"| CF_FINAL
+    CF_FINAL --> SHOPS & CFG & SESSION
+    CF_FINAL -->|"publish"| GDOC
+    CF_FINAL -->|"send list"| GMAIL
+    CF_FINAL -->|"delete"| SESSION
 ```
 
 ## User Flow
